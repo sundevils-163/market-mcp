@@ -1,0 +1,27 @@
+# Homelab overlay. market-mcp runs in the home-agents namespace, next to home_agents, which connects
+# to http://market-mcp:8001/mcp. The Secret is created by hand in that namespace (README.md,
+# "Configure the Secret"), so the namespace already exists; only the Secret's name and key names
+# live here.
+#   helm upgrade --install market-mcp deploy/helm/market-mcp -n home-agents \
+#     -f deploy/helm/market-mcp/values-homelab.yaml --set image.repository=<registry>/market-mcp
+
+serverAuth:
+  existingSecret: market-mcp-auth
+  usernameKey: username
+  passwordKey: password
+
+fred:
+  enabled: true
+  existingSecret: market-mcp-auth
+  key: fred-api-key
+
+sec:
+  enabled: true
+  existingSecret: market-mcp-auth
+  key: sec-user-agent
+
+networkPolicy:
+  enabled: false                    # turn on once the CNI enforces NetworkPolicy
+  podLabels:
+    app.kubernetes.io/name: home-agents
+  namespace: ""                     # empty = the release namespace (home-agents)

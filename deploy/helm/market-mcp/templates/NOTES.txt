@@ -1,0 +1,22 @@
+market-mcp serves the OpenBB MCP tools (categories cboe, fred, sec) over streamable HTTP at:
+
+  http://{{ include "market-mcp.fullname" . }}.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.service.port }}/mcp
+
+From a pod in the same namespace (home_agents):
+
+  http://{{ include "market-mcp.fullname" . }}:{{ .Values.service.port }}/mcp
+
+There is no Ingress. Clients send "Authorization: Bearer base64(<username>:<password>)" with the
+pair from Secret {{ .Values.serverAuth.existingSecret }} (keys {{ .Values.serverAuth.usernameKey }}, {{ .Values.serverAuth.passwordKey }}).
+{{- if not .Values.fred.enabled }}
+
+fred.enabled=false: the fred_* tools are listed but answer "Missing credential 'fred_api_key'".
+{{- end }}
+{{- if not .Values.sec.enabled }}
+
+sec.enabled=false: the sec_* tools send openbb-sec's placeholder User-Agent to SEC.
+{{- end }}
+
+Verify from your machine:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "market-mcp.fullname" . }} 8001:{{ .Values.service.port }}
+  MARKET_MCP_USER=... MARKET_MCP_PASSWORD=... python scripts/list-tools.py --url http://127.0.0.1:8001/mcp

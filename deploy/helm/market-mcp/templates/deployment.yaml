@@ -1,0 +1,118 @@
+{{- include "market-mcp.validateServerAuth" . }}
+{{- $fred := eq (include "market-mcp.fredEnabled" .) "true" }}
+{{- $sec := eq (include "market-mcp.secEnabled" .) "true" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "market-mcp.fullname" . }}
+  labels:
+    {{- include "market-mcp.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "market-mcp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "market-mcp.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "market-mcp.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: mcp
+          image: {{ include "market-mcp.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # Command and arguments (port, transport, allowed categories) come from the image.
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: mcp
+              containerPort: 8001
+              protocol: TCP
+          env:
+            # MCP server_auth pair, straight from the pre-created Secret; never in values. The
+            # entrypoint turns it into OPENBB_MCP_SERVER_AUTH and never prints it.
+            - name: MARKET_MCP_AUTH_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.serverAuth.existingSecret }}
+                  key: {{ .Values.serverAuth.usernameKey }}
+            - name: MARKET_MCP_AUTH_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.serverAuth.existingSecret }}
+                  key: {{ .Values.serverAuth.passwordKey }}
+            {{- if $fred }}
+            # FRED API key, read by OpenBB from FRED_API_KEY; never in values.
+            - name: FRED_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.fred.existingSecret }}
+                  key: {{ .Values.fred.key }}
+            {{- end }}
+            {{- if $sec }}
+            # SEC User-Agent ("<Organization> <contact email>"); never in values. The entrypoint
+            # checks it and replaces openbb-sec's placeholder in-process; it is never printed.
+            - name: SEC_USER_AGENT
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.sec.existingSecret }}
+                  key: {{ .Values.sec.key }}
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            {{- if eq $name "SEC_USER_AGENT" }}{{ fail "env.SEC_USER_AGENT is not allowed: set sec.enabled, sec.existingSecret and sec.key" }}{{ end }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            tcpSocket:
+              port: mcp
+            {{- toYaml .Values.probes.startup | nindent 12 }}
+          livenessProbe:
+            tcpSocket:
+              port: mcp
+            {{- toYaml .Values.probes.liveness | nindent 12 }}
+          readinessProbe:
+            tcpSocket:
+              port: mcp
+            {{- toYaml .Values.probes.readiness | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: {{ .Values.dataVolume.sizeLimit }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ .Values.tmpVolume.sizeLimit }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -1,0 +1,111 @@
+# Default values for market-mcp. Override per environment with values-<env>.yaml or --set.
+
+replicaCount: 1   # stateless apart from per-pod caches; more replicas are fine
+
+image:
+  repository: market-mcp
+  tag: ""          # defaults to the chart's appVersion
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+
+serviceAccount:
+  create: true
+  name: ""
+
+podLabels: {}
+podAnnotations: {}
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+# ClusterIP only: home_agents is the only client and there is no Ingress.
+service:
+  port: 8001
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 384Mi
+  limits:
+    memory: 1Gi
+
+# HOME (OpenBB settings files and the Cboe/FRED/SEC disk caches) is an emptyDir; the image caps the
+# SEC cache at 512MB and the FRED cache at 128MiB.
+dataVolume:
+  sizeLimit: 1Gi
+tmpVolume:
+  sizeLimit: 256Mi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# The server has no unauthenticated endpoint, so probes only check that the port accepts TCP
+# connections; they never call Cboe, FRED or SEC.
+probes:
+  startup:
+    periodSeconds: 2
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 20
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readiness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# MCP server credentials (OpenBB server_auth), required. Clients send
+# "Authorization: Bearer base64(<username>:<password>)". Both values come only from a Secret created
+# outside the chart, mapped with secretKeyRef; the render fails without it. Share the same Secret
+# keys with home_agents so both sides read one source (homelab: both run in namespace home-agents).
+#   kubectl -n home-agents create secret generic market-mcp-auth \
+#     --from-literal=username=home-agents --from-literal=password="$(openssl rand -base64 32)"
+serverAuth:
+  existingSecret: ""                # e.g. market-mcp-auth
+  usernameKey: ""                   # key in existingSecret holding the username (no ':')
+  passwordKey: ""                   # key in existingSecret holding the password
+
+# FRED API key (the fred_* tools; Cboe and SEC need none). OpenBB reads it from FRED_API_KEY, mapped
+# with secretKeyRef from a Secret created outside the chart. Enabled without existingSecret and key
+# fails the render. Disabled, the fred_* tools are still listed and answer "Missing credential".
+fred:
+  enabled: false
+  existingSecret: ""                # e.g. argos-keys
+  key: ""                           # key in existingSecret holding the FRED API key
+
+# SEC User-Agent. SEC EDGAR asks clients to send "<Organization> <contact email>"; openbb-sec has no
+# setting for it and hard-codes a placeholder. With sec.enabled=true the value is mapped from a
+# Secret created outside the chart into SEC_USER_AGENT; the entrypoint refuses to start unless it is
+# one printable-ASCII line of at most 200 characters with a space and an email, then replaces the
+# placeholder for every SEC request in-process. Enabled without existingSecret and key fails the
+# render. Disabled (default), the sec_* tools send OpenBB's placeholder as before.
+sec:
+  enabled: false
+  existingSecret: ""                # e.g. market-mcp-auth
+  key: ""                           # key in existingSecret holding the User-Agent
+
+# Optional: accept connections only from home_agents pods. Needs a CNI that enforces NetworkPolicy.
+networkPolicy:
+  enabled: false
+  # Labels of the client pods (required when enabled). The home-agents chart labels its pods with:
+  podLabels:
+    app.kubernetes.io/name: home-agents
+  # Namespace of the client pods; empty = the release namespace.
+  namespace: ""
+
+# Extra plain environment variables (no secrets), e.g. OPENBB_SEC_REQUESTS_PER_SECOND: "5".
+# SEC_USER_AGENT is refused here: it comes only from the sec Secret reference.
+env: {}

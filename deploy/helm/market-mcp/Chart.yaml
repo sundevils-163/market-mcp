@@ -1,0 +1,6 @@
+apiVersion: v2
+name: market-mcp
+description: OpenBB MCP server (Cboe, FRED, SEC) for home_agents, reachable only inside the cluster.
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

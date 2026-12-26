@@ -60,10 +60,17 @@ tool and the MCP server does not start it.
 ## Build
 
 ```bash
-docker build -t market-mcp:0.1.0 .
-# push to the cluster's registry the same way as home-agents, e.g.
-docker tag market-mcp:0.1.0 <registry>/market-mcp:0.1.0 && docker push <registry>/market-mcp:0.1.0
+make build    # docker build --platform linux/amd64 -t junzhutx/market-mcp:<tag> .
+make push     # docker push junzhutx/market-mcp:<tag>
 ```
+
+The scripts are in `deploy/scripts/` (settings in `common.sh`), the same as home_agents. The image
+is built for `linux/amd64` (the cluster nodes) by default, also on an Apple Silicon Mac; override
+with `PLATFORM=linux/arm64 make build`. The image is `$IMAGE_REGISTRY/$IMAGE_NAME:$IMAGE_TAG`
+(defaults `junzhutx`, `market-mcp`, and `<appVersion>-<git sha>`, with a timestamp instead of the
+sha when the working tree has uncommitted changes; the version is `appVersion` in
+`deploy/helm/market-mcp/Chart.yaml`). Pass the same `IMAGE_TAG=...` to `make push` and
+`make deploy` when the tag would otherwise change between steps (a dirty tree, a new minute).
 
 The image pins every Python package (`requirements.txt` for the direct ones, `requirements.lock`
 for all of them) and the base image by digest. It runs `openbb-build` at build time, runs as uid
@@ -113,10 +120,17 @@ copy. `deploy/helm/market-mcp/values-homelab.yaml` references exactly these name
 ## Deploy
 
 ```bash
-helm upgrade --install market-mcp deploy/helm/market-mcp -n home-agents \
-  -f deploy/helm/market-mcp/values-homelab.yaml \
-  --set image.repository=<registry>/market-mcp --set image.tag=0.1.0
+make deploy   # NAMESPACE=home-agents by default
+make smoke    # port-forwards the Service; /mcp without credentials must answer 401
 ```
+
+`make deploy` runs `deploy/scripts/deploy.sh`: it checks that Secret `market-mcp-auth` exists in
+the namespace (only its name; the data is never read) and stops otherwise, then runs
+`helm upgrade --install market-mcp deploy/helm/market-mcp -n home-agents -f values-homelab.yaml
+--set image.repository=... --set image.tag=... --wait` and waits for the rollout. It does not
+create the namespace. Extra helm arguments go to the script directly, e.g.
+`deploy/scripts/deploy.sh --set networkPolicy.enabled=true`. `make smoke` sends no credentials;
+for a check with them, use `make port-forward` and `make list-tools` (below).
 
 Optional NetworkPolicy (needs a CNI that enforces it): `--set networkPolicy.enabled=true`; by
 default it admits pods labelled `app.kubernetes.io/name: home-agents` in namespace
@@ -132,10 +146,10 @@ home_agents connects to `http://market-mcp:8001/mcp` (same namespace; the full n
 ## Verify
 
 ```bash
-kubectl -n home-agents port-forward svc/market-mcp 8001:8001
+make port-forward                                              # svc/market-mcp -> 127.0.0.1:8001
 pip install "mcp>=1.25,<2"
 export MARKET_MCP_USER=home-agents MARKET_MCP_PASSWORD=...   # from the Secret
-python scripts/list-tools.py                                   # 111 tools
+make list-tools                                                # 111 tools (python scripts/list-tools.py)
 python scripts/list-tools.py --call cboe_index_historical --args '{"symbol": "SPX,VIX"}'
 python scripts/list-tools.py --call sec_company_filings --args '{"symbol": "AAPL", "limit": 1}'
 python scripts/list-tools.py --call fred_economy_fred_series --args '{"symbol": "DGS10", "start_date": "2026-12-01"}'
@@ -153,9 +167,11 @@ temporary directory. They use `unittest`, so the pinned packages are all they ne
 ```bash
 python3.11 -m venv .venv
 .venv/bin/pip install -r requirements.txt -c requirements.lock
-.venv/bin/python -m unittest discover -s tests -v
-.venv/bin/ruff check .
+make test     # ruff check . (make lint), then python -m unittest discover -s tests -v
 ```
+
+`make` uses `.venv/bin/python` and `.venv/bin/ruff` when they exist, else `python3` and `ruff` on
+`PATH`.
 
 `tests/test_sec_user_agent.py` checks the User-Agent on the wire for the aiohttp, requests and urllib
 paths, in the latest-financial-reports and full-text-search fetchers, that other hosts are left
@@ -171,5 +187,6 @@ list of hard-coded User-Agents in openbb-sec is still the known three (rerun it 
 | `docker/sec_user_agent.py` | with `SEC_USER_AGENT` set: replaces openbb-sec's placeholder User-Agent in-process, then runs the server |
 | `tests/` | no-network tests (`python -m unittest discover -s tests`) |
 | `deploy/helm/market-mcp/` | Deployment, ClusterIP Service, ServiceAccount, optional NetworkPolicy |
+| `Makefile`, `deploy/scripts/` | lint, test, build, push, deploy, smoke, port-forward, list-tools |
 | `scripts/list-tools.py` | lists tools and input schemas, or calls one tool, with the auth header |
 | `docs/tools.md` | the real tool list and the snapshot mapping |

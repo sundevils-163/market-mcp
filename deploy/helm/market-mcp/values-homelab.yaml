@@ -1,9 +1,11 @@
 # Homelab overlay. market-mcp runs in the home-agents namespace, next to home_agents, which connects
 # to http://market-mcp:8001/mcp. The Secret is created by hand in that namespace (README.md,
 # "Configure the Secret"), so the namespace already exists; only the Secret's name and key names
-# live here.
-#   helm upgrade --install market-mcp deploy/helm/market-mcp -n home-agents \
-#     -f deploy/helm/market-mcp/values-homelab.yaml --set image.repository=<registry>/market-mcp
+# live here. Install with `make deploy` (deploy/scripts/deploy.sh), which sets image.tag to the
+# tag `make build` produced.
+
+image:
+  repository: junzhutx/market-mcp   # deploy.sh sets the same from IMAGE_REGISTRY/IMAGE_NAME
 
 serverAuth:
   existingSecret: market-mcp-auth
